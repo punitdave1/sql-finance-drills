@@ -1,19 +1,15 @@
--- Trade Matching: Identify unmatched trades between internal records and broker confirms
--- Use case: T+1 reconciliation in Listed Derivatives
-
-SELECT 
-    t.trade_id,
-    t.instrument,
-    t.quantity AS internal_qty,
-    b.quantity AS broker_qty,
-    t.price AS internal_price,
-    b.price AS broker_price,
-    CASE 
-        WHEN t.quantity != b.quantity THEN 'Quantity Break'
-        WHEN t.price != b.price THEN 'Price Break'
-        ELSE 'Matched'
-    END AS match_status
+-- PostgreSQL: compare unique trade IDs across both sources.
+-- Scope: all rows in the supplied batch; no implicit calendar-day filter.
+SELECT COALESCE(t.trade_id,b.trade_id) AS trade_id,
+       t.instrument, t.quantity AS internal_qty, b.quantity AS broker_qty,
+       t.price AS internal_price, b.price AS broker_price,
+       CASE WHEN t.trade_id IS NULL THEN 'Missing Internal'
+            WHEN b.trade_id IS NULL THEN 'Missing Broker'
+            WHEN t.quantity IS DISTINCT FROM b.quantity
+             AND t.price IS DISTINCT FROM b.price THEN 'Quantity and Price Break'
+            WHEN t.quantity IS DISTINCT FROM b.quantity THEN 'Quantity Break'
+            WHEN t.price IS DISTINCT FROM b.price THEN 'Price Break'
+            ELSE 'Matched' END AS match_status
 FROM internal_trades t
-LEFT JOIN broker_confirms b ON t.trade_id = b.trade_id
-WHERE t.trade_date = CURRENT_DATE - 1  -- Yesterday's trades (T+1)
-ORDER BY match_status DESC;
+FULL OUTER JOIN broker_confirms b ON t.trade_id=b.trade_id
+ORDER BY trade_id;
